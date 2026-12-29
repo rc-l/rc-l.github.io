@@ -21,7 +21,7 @@
     6. Vacant properties should appear at the top of the list
     7. Rented properties sorted by urgency (fewest days remaining first)
     8. Action buttons:
-       * Repeat emoji (🔁) - Links to lease extension page when status is EXTEND or URGENT and extension not yet offered
+       * Repeat emoji (🔁) - Links to lease extension page for rented properties when extension not yet offered, regardless of days remaining
        * Plus emoji (➕) - Links to lease market page when status is VACANT
        * Crossmark (❌) - Hide property from list (persistent across sessions)
        * Eye (👁️) - Unhide property
@@ -592,10 +592,10 @@
                     const propertyName = prop.property?.name || 'Unknown';
 
                     // For vacant properties, enable the button to go to options page (to rent out)
-                    // For rented/none properties, enable only when extension is needed
+                    // For rented/none properties, enable whenever an extension has not already been offered
                     const canExtend = isVacant || 
                                      ((prop.status === 'rented' || (prop.status === 'none' && prop.rental_period_remaining > 0)) && 
-                                      (status === 'extend' || status === 'urgent') && !prop.lease_extension);
+                                      !prop.lease_extension);
                     const arrowClass = canExtend ? 'active' : 'disabled';
                     
                     // Different URL for vacant properties (rent out) vs rented properties (extend)
