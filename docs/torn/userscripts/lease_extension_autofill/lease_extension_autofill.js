@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Lease Extension Autofill
 // @namespace    brandhout.leaseextension
-// @version      1.2.0
+// @version      1.3.0
 // @description  Automatically fills lease extension and new lease fields.
 // @author       Brandhout
 // @match        https://www.torn.com/properties.php*
@@ -24,6 +24,7 @@
     let retryCount = 0;
     let debounceTimer = null;
     let lastFilledHash = '';
+    let isProgrammaticChange = false;
     
     // Wait for the page to be fully loaded
     if (document.readyState === 'loading') {
@@ -161,7 +162,50 @@
         const hash = window.location.hash;
         return hash.includes('tab=offerExtension');
     }
-    
+
+    function calculateExtensionCost(days) {
+        const rawCost = days * RATE_PER_DAY * (1 - DISCOUNT);
+        return Math.round(rawCost / ROUNDING) * ROUNDING;
+    }
+
+    function recalculateExtensionCost() {
+        if (isProgrammaticChange) return;
+
+        const container = document.querySelector('.offerExtension-opt');
+        if (!container) return;
+
+        const daysInput = container.querySelector('input[data-name="days"]');
+        const costInput = container.querySelector('input[data-name="offercost"]');
+
+        if (!daysInput || !costInput) return;
+
+        const days = parseInt(daysInput.value, 10);
+        if (isNaN(days) || days <= 0) return;
+
+        const cost = calculateExtensionCost(days);
+        console.log(`Recalculating cost for ${days} days: $${cost.toLocaleString()}`);
+
+        isProgrammaticChange = true;
+        setInputValue(costInput, cost);
+        isProgrammaticChange = false;
+    }
+
+    function attachDaysChangeListener() {
+        const daysInput = document.querySelector('.offerExtension-opt input[data-name="days"]');
+        if (!daysInput) return;
+
+        const dataName = daysInput.getAttribute('data-name');
+        const relatedInputs = document.querySelectorAll(`.offerExtension-opt input[data-name="${dataName}"]`);
+
+        relatedInputs.forEach(inp => {
+            if (inp.type !== 'hidden') {
+                inp.addEventListener('input', recalculateExtensionCost);
+            }
+        });
+
+        console.log('Days change listener attached for price recalculation');
+    }
+
     function fillExtensionForm() {
         try {
             // Find days remaining
@@ -182,27 +226,30 @@
             }
             
             // Calculate cost
-            // Apply discount to total and round to nearest 100k
-            const rawCost = additionalDays * RATE_PER_DAY * (1 - DISCOUNT);
-            const cost = Math.round(rawCost / ROUNDING) * ROUNDING;
-            
+            const cost = calculateExtensionCost(additionalDays);
+
             console.log(`Additional days: ${additionalDays}`);
-            console.log(`Base Rate: ${RATE_PER_DAY}, Raw Cost: ${rawCost}`);
+            console.log(`Base Rate: ${RATE_PER_DAY}, Discount: ${DISCOUNT * 100}%`);
             console.log(`Final Cost (Rounded): $${cost.toLocaleString()}`);
-            
+
             // Fill the form fields
             const daysInput = document.querySelector('input[data-name="days"]');
             const costInput = document.querySelector('input[data-name="offercost"]');
-            
+
             if (!daysInput || !costInput) {
                 console.log('Could not find form input fields');
                 return false;
             }
-            
+
             // Set the values - tornInputMoney plugin uses visible input for display
+            isProgrammaticChange = true;
             setInputValue(daysInput, additionalDays);
             setInputValue(costInput, cost);
-            
+            isProgrammaticChange = false;
+
+            // Attach listener for manual days changes
+            attachDaysChangeListener();
+
             return true;
         } catch (error) {
             console.error('Error filling extension form:', error);
