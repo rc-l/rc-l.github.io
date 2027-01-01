@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Arson optimizer backend - community stats for Torn arson jobs
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        API_KEYS_TABLE: !Ref ApiKeysTable
+        STATS_TABLE: !Ref StatsTable
+        STATE_TABLE: !Ref StateTable
+
+Resources:
+  ArsonApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowHeaders: ['content-type', 'x-torn-api-key']
+        AllowMethods: ['GET', 'OPTIONS']
+
+  ApiKeysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: arson-api-keys
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: apiKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: apiKey
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  StatsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: arson-stats
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: job
+          AttributeType: S
+      KeySchema:
+        - AttributeName: job
+          KeyType: HASH
+
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: arson-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: name
+          AttributeType: S
+      KeySchema:
+        - AttributeName: name
+          KeyType: HASH
+
+  GetStatsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: getStats.handler
+      Events:
+        GetStats:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ArsonApi
+            Path: /arson/stats
+            Method: GET
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ApiKeysTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref StatsTable
+
+  CollectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: collectArson.handler
+      Timeout: 120
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+            Enabled: true
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ApiKeysTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StatsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StateTable
+
+Outputs:
+  ApiEndpoint:
+    Description: Base URL of the arson stats API
+    Value: !Sub 'https://${ArsonApi}.execute-api.${AWS::Region}.amazonaws.com'
